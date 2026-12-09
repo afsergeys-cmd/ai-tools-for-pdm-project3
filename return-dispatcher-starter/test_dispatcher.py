@@ -57,7 +57,7 @@ class DispatcherTest(unittest.TestCase):
         result = dict(self.proposal)
         payload = json.dumps({'choices': [{'message': {'content': json.dumps(result)}}]}).encode()
         with patch.dict(os.environ, {'YANDEX_API_KEY': 'test-key', 'YANDEX_FOLDER_ID': 'folder', 'YANDEX_MODEL_URI': 'gpt://folder/yandexgpt-5.1', 'YANDEX_BASE_URL': 'https://ai.api.cloud.yandex.net/v1', 'YANDEX_TEMPERATURE': '0.3', 'YANDEX_MAX_TOKENS': '3000'}), patch('urllib.request.urlopen', return_value=io.BytesIO(payload)) as send:
-            self.assertEqual(app.call_model({}, {}, [], '', ''), result)
+            self.assertEqual(app.call_model({'opened_at': '2026-09-10T13:21:00+03:00'}, {'delivered_at': '2026-09-04'}, [], '', ''), result)
         req = send.call_args.args[0]
         body = json.loads(req.data)
         self.assertEqual(req.full_url, 'https://ai.api.cloud.yandex.net/v1/chat/completions')
@@ -65,6 +65,15 @@ class DispatcherTest(unittest.TestCase):
         self.assertEqual(req.get_header('Openai-project'), 'folder')
         self.assertEqual(body['response_format']['type'], 'json_schema')
         self.assertEqual(body['max_tokens'], 3000)
+        sent = json.loads(body['messages'][1]['content'])
+        self.assertEqual(sent['delivery_elapsed'], {'days_after_delivery': 6, 'within_14_days': True})
+
+    def test_delivery_elapsed_boundaries(self):
+        order = {'delivered_at': '2026-09-01'}
+        for day, expected in [('2026-09-01', (0, True)), ('2026-09-15', (14, True)), ('2026-09-16', (15, False))]:
+            result = app.delivery_elapsed({'opened_at': day + 'T10:00:00+03:00'}, order)
+            self.assertEqual((result['days_after_delivery'], result['within_14_days']), expected)
+        self.assertIsNone(app.delivery_elapsed({'opened_at': '2026-08-31T10:00:00+03:00'}, order))
 
 
 if __name__ == '__main__':
